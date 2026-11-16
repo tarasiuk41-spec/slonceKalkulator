@@ -86,11 +86,32 @@ svg text.vl{fill:var(--tx);font-weight:700}
 .bn button{background:var(--y);color:#1a1200;border:0;border-radius:14px;padding:9px 14px;font:800 .8rem var(--sans);white-space:nowrap}
 .clk{background:var(--hd);border-bottom:1px solid var(--ln);text-align:center;padding:8px 14px;font:700 .8rem var(--mono);letter-spacing:.04em;color:var(--mu)}
 .clk b{color:var(--tx);font-weight:800}
+#lk{display:none;position:fixed;inset:0;z-index:100;background:var(--bg);flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:20px}
+#lk.on{display:flex}
+#lk h2{font:800 1.1rem var(--mono);letter-spacing:.14em;margin:0}
+#lkd{display:flex;gap:14px;min-height:20px}
+#lkd i{width:16px;height:16px;border-radius:50%;border:2px solid var(--mu)}
+#lkd i.f{background:var(--g);border-color:var(--g)}
+#lkk{display:grid;grid-template-columns:repeat(3,76px);gap:14px}
+#lkk button{height:64px;border-radius:50%;border:1px solid var(--ln);background:var(--cd);color:var(--tx);font:800 1.4rem var(--mono)}
+#lkm{min-height:1.4em;color:var(--r);font-size:.9rem;text-align:center}
+.lkl{background:none;border:0;color:var(--mu);text-decoration:underline;font:inherit}
+.wx{background:var(--hd);border-bottom:1px solid var(--ln);display:flex;gap:4px;overflow-x:auto;padding:8px 10px;scrollbar-width:none}
+.wx::-webkit-scrollbar{display:none}
+.wd{flex:1 0 54px;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 2px;border-radius:14px;font:600 .78rem var(--sans);color:var(--tx)}
+.wd.today{background:color-mix(in srgb,var(--g) 14%,var(--hd))}
+.wd svg{width:36px;height:36px}
+.wd .t{font:700 .76rem var(--mono);white-space:nowrap}
+.wd .t span{color:var(--mu)}
+.wx .wm{padding:10px 14px;color:var(--mu);font-size:.8rem;text-align:center;width:100%}
 </style>
 <script src="xlsx.full.min.js"></script>
 </head>
 <body>
+<div id="lk" role="dialog" aria-label="Blokada aplikacji"><h2>KALKULATOR PV</h2><div id="lkd"></div><div id="lkm" role="alert"></div><div id="lkk"></div><button class="lkl" id="lkx">Nie pamiętam PIN</button></div>
+<script>try{var __q=JSON.parse(localStorage.getItem("pv_lock")||"null");if(__q&&__q.h)document.getElementById("lk").className="on"}catch(e){}</script>
 <div class="clk" id="clk" role="timer" aria-live="off"></div>
+<div class="wx" id="wx" aria-label="Prognoza pogody"><div class="wm">Ładowanie pogody…</div></div>
 <header>
 <div class="logo"><svg viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg></div>
 <div class="ttl">KALKULATOR PV<small>ANDROID EDITION</small></div>
@@ -116,7 +137,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 <button class="btn" id="sv">Zapisz odczyt</button>
 <button class="btn sec" id="dl" hidden>Usuń odczyt</button>
 <div class="msg" id="msg" role="alert"></div>
-<p class="hint">Wpisz stany liczników na koniec miesiąca. Pierwszy odczyt jest punktem startowym – wyniki liczą się od drugiego.</p>
+<p class="hint">Wpisz stany liczników na koniec miesiąca. Pierwszy odczyt jest punktem startowym – wyniki liczą się od drugiego. Odczyt z produkcją 0 też jest punktem startowym (np. gdy brak danych z falownika).</p>
 </div>
 <div class="card"><p class="lb"><i style="background:var(--g)"></i>Struktura energii</p>
 <div class="chips mini" id="schips"></div>
@@ -152,6 +173,8 @@ svg text.vl{fill:var(--tx);font-weight:700}
 <div class="msg" id="tm" role="alert"></div>
 <p class="hint">Cena podstawiana jest do nowych odczytów. Bilans = współczynnik × oddanie − pobór. Ujemny bilans to energia do zapłaty.</p>
 </div>
+<div class="card" id="wcard"></div>
+<div class="card" id="sec"></div>
 <div class="card" id="mpr"></div>
 <div class="card"><p class="lb"><i style="background:var(--y)"></i>Przypomnienie o odczycie</p>
 <div class="fld"><input id="rt" type="time" value="20:00" style="font-size:1.5rem"><span>godzina</span></div>
@@ -171,6 +194,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 </section>
 
 <section id="s3" hidden><div class="card" id="fc2"></div>
+<div class="card" id="frc"></div>
 <div class="card" id="bat"></div></section>
 </main>
 
@@ -202,6 +226,7 @@ function nextKey(k){return keys().filter(function(x){return x>k})[0]}
 function calc(){
  var ks=keys(),P={};
  for(var n=1;n<ks.length;n++){
+  if(R[ks[n]].p===0)continue;
   var a=R[ks[n-1]],b=R[ks[n]],imp=b.i-a.i,exp=b.e-a.e,prod=b.p,self=Math.max(0,prod-exp),bil=S.k*exp-imp;
   P[ks[n]]={prod:prod,imp:imp,exp:exp,self:self,cons:imp+self,bil:bil,wart:self*b.c,bz:bil*b.c,cost:(imp+self)*b.c,pv:prod*b.c};
  }
@@ -321,7 +346,7 @@ function renderYSum(P){
  ''+'</div>';
 }
 var SL={},PDFJS=["pdfmake.min.js","vfs_fonts.js"];
-function def(){S.yield=S.yield||1000;S.bcap=S.bcap==null?10:S.bcap;S.beta=S.beta||0.9;S.kwp=S.kwp||3.8;S.name=S.name||"Instalacja PV Dom"}
+function def(){S.yield=S.yield||1000;S.bcap=S.bcap==null?10:S.bcap;S.beta=S.beta||0.9;S.kwp=S.kwp||3.8;S.name=S.name||"Instalacja PV Dom";S.lat=S.lat||53.49;S.lon=S.lon||22.73;S.city=S.city||"Goniądz"}
 async function saveFile(fn,data){
  var dl=window.claude?await claude.use("downloads"):null;
  if(dl){await dl.save({filename:fn,data:data});return}
@@ -350,19 +375,50 @@ function renderYX(P){
   if(p){
    if(best<0||p.prod>A[best])best=m;
    if(worst<0||p.prod<A[worst])worst=m;
-   if(ex>20&&p.prod<.7*ex)al+='<p class="hint" style="color:var(--r)">⚠ '+MP[m]+': '+n1(p.prod/ex*100)+'% oczekiwanej produkcji ('+n1(p.prod)+' z '+n1(ex)+' kWh). Sprawdź zacienienie, zabrudzenie paneli lub pracę falownika.</p>';
   }
  }
  var cmp=Tp.n?'Produkcja '+Y+': <b>'+n1(T.prod)+' kWh</b>, '+(Y-1)+': <b>'+n1(Tp.prod)+' kWh</b><br>Saldo '+Y+': <b>'+f(T.wart+T.bz,2)+' zł</b>, '+(Y-1)+': <b>'+f(Tp.wart+Tp.bz,2)+' zł</b>':'Brak danych z roku '+(Y-1)+'. Porównanie pojawi się po dodaniu odczytów z dwóch lat.';
  var ext=best>=0?'Najlepszy miesiąc: <b>'+MP[best]+' ('+n1(A[best])+' kWh)</b>, najsłabszy: <b>'+MP[worst]+' ('+n1(A[worst])+' kWh)</b>.':'';
  var sv='width="100%" role="img" viewBox="0 0 340 200"';
  $("yx").innerHTML=
- '<div class="card"><p class="lb"><i style="background:var(--b)"></i>Porównanie lat</p><svg id="c4" '+sv+' aria-label="Porównanie lat"></svg><div class="leg"><span><i style="background:var(--g)"></i>'+Y+'</span><span><i style="background:var(--b)"></i>'+(Y-1)+'</span></div><div class="tip" id="c4t" role="status"></div><p class="hint">'+cmp+'<br>'+ext+'</p></div>'+
- '<div class="card"><p class="lb"><i style="background:var(--y)"></i>Produkcja a oczekiwana</p><svg id="c5" '+sv+' aria-label="Produkcja rzeczywista i oczekiwana"></svg><div class="leg"><span><i style="background:var(--g)"></i>Rzeczywista</span><span><i style="background:var(--b)"></i>Oczekiwana ('+fm(S.kwp)+' kWp × '+fm(S.yield)+' kWh/kWp)</span></div><div class="tip" id="c5t" role="status"></div>'+(al||'<p class="hint">Brak alertów: produkcja mieści się w typowych granicach.</p>')+'</div>'+
+ '<div class="card" id="cmpc"></div>'+
+ '<div class="card"><p class="lb"><i style="background:var(--y)"></i>Produkcja a oczekiwana</p><svg id="c5" '+sv+' aria-label="Produkcja rzeczywista i oczekiwana"></svg><div class="leg"><span><i style="background:var(--g)"></i>Rzeczywista</span><span><i style="background:var(--b)"></i>Oczekiwana ('+fm(S.kwp)+' kWp × '+fm(S.yield)+' kWh/kWp)</span></div><div class="tip" id="c5t" role="status"></div>'+''+'</div>'+
  '<div class="card"><button class="btn" id="pdf">Pobierz raport PDF</button><button class="btn alt" id="yxl">Pobierz raport roczny (Excel)</button><div class="msg" id="pm" style="color:var(--g)" role="status"></div></div>';
- gb("c4",A,B,String(Y),String(Y-1),"kWh");gb("c5",A,E,"Rzeczywista","Oczekiwana","kWh");
+ renderCmp(P);gb("c5",A,E,"Rzeczywista","Oczekiwana","kWh");
  $("pdf").onclick=pdfReport;
  $("yxl").onclick=async function(){var m=$("pm");if(typeof XLSX==="undefined"){m.textContent="Biblioteka XLSX się nie wczytała. Odśwież stronę.";return}try{await saveFile("Raport_Roczny_PV_"+Y+".xlsx",XLSX.write(buildWB(),{type:"array",bookType:"xlsx"}));m.textContent="Raport Excel zapisany."}catch(e){m.textContent=e&&e.code==="declined"?"Anulowano zapis.":"Nie udało się zapisać pliku."}};
+}
+var SM,CC=["var(--g)","var(--b)","var(--y)","var(--r)","#8b5cf6"];
+function renderCmp(P){
+ var ys={},sel,all_,i,j,s="",W=340,H=200,L=34,base=H-22,top=14,max=1,st=(W-L)/12,n,w;
+ Object.keys(P).forEach(function(k){ys[+k.slice(0,4)]=1});ys[Y]=1;
+ all_=Object.keys(ys).map(Number).sort(function(a,b){return b-a});
+ sel=(S.cmp||[]).filter(function(y){return ys[y]});
+ if(!sel.length){sel=[Y];var pr=all_.filter(function(y){return y<Y})[0];if(pr)sel.push(pr)}
+ sel.sort(function(a,b){return b-a});n=sel.length;w=st*.8/n;
+ var V=sel.map(function(y){var a=[];for(var m=0;m<12;m++){var p=P[ky(y,m)];a.push(p?p.prod:0)}return a});
+ V.forEach(function(a){a.forEach(function(v){if(v>max)max=v})});
+ [0,.5,1].forEach(function(t){var y=base-t*(base-top);s+='<line x1="'+L+'" x2="'+W+'" y1="'+y+'" y2="'+y+'" stroke="var(--ln)"/><text x="'+(L-4)+'" y="'+(y+3)+'" text-anchor="end">'+f(max*t,0)+'</text>'});
+ for(i=0;i<12;i++){
+  for(j=0;j<n;j++){var h=V[j][i]/max*(base-top);s+='<rect x="'+(L+i*st+st*.1+j*w)+'" y="'+(base-h)+'" width="'+Math.max(1,w-1)+'" height="'+h+'" rx="2" fill="'+CC[j]+'"/>'}
+  s+='<text x="'+(L+i*st+st/2)+'" y="'+(H-8)+'" text-anchor="middle">'+MN[i]+'</text>';
+  s+='<rect data-i="'+i+'" x="'+(L+i*st)+'" y="'+top+'" width="'+st+'" height="'+(base-top+22)+'" fill="'+(SM===i?'var(--g)':'transparent')+'" fill-opacity=".14" rx="4"/>';
+ }
+ var chips="",leg="",tip='Dotknij miesiąca, aby zobaczyć wartości.',sum="";
+ all_.forEach(function(y){chips+='<button data-y="'+y+'" class="'+(sel.indexOf(y)>=0?'on':'')+'">'+y+'</button>'});
+ sel.forEach(function(y,j){
+  leg+='<span><i style="background:'+CC[j]+'"></i>'+y+'</span>';
+  var T=totals(P,y),ac=T.prod>0?T.self/T.prod*100:0;
+  sum+=(j?'<br>':'')+'<b>'+y+'</b>: produkcja '+n1(T.prod)+' kWh, autokonsumpcja '+n1(ac)+'%, saldo '+f(T.wart+T.bz,2)+' zł ('+T.n+' mies. z danymi)';
+ });
+ if(SM!==undefined){
+  tip='<b>'+MP[SM]+'</b>';
+  sel.forEach(function(y,j){tip+='<br><span style="color:'+CC[j]+'">●</span> '+y+': '+(V[j][SM]>0?f(V[j][SM],1)+' kWh':'brak danych')});
+  if(n===2&&V[0][SM]>0&&V[1][SM]>0)tip+='<br>Różnica: <b>'+(V[0][SM]>=V[1][SM]?'+':'')+f((V[0][SM]/V[1][SM]-1)*100,1)+'%</b>';
+ }
+ $("cmpc").innerHTML='<p class="lb"><i style="background:var(--b)"></i>Porównanie lat (produkcja)</p><p class="hint" style="margin:0 0 10px">Dodaj lub usuń lata z porównania (do 5):</p><div class="chips mini" id="cmpch">'+chips+'</div><svg id="c4" viewBox="0 0 340 200" width="100%" role="img" aria-label="Porównanie produkcji w latach">'+s+'</svg><div class="leg">'+leg+'</div><div class="tip" id="c4t" role="status">'+tip+'</div><p class="hint">'+sum+'</p>';
+ [].forEach.call($("cmpch").children,function(b){b.onclick=function(){var y=+b.dataset.y,k=sel.indexOf(y);if(k>=0){if(n>1)sel.splice(k,1)}else if(n<5)sel.push(y);S.cmp=sel;save();renderCmp(P)}});
+ $("c4").onclick=function(ev){var el=ev.target.closest("[data-i]");if(!el)return;var q=+el.getAttribute("data-i");SM=SM===q?undefined:q;renderCmp(P)};
 }
 function renderBat(P){
  var T=totals(P,Y),st=0,gz=0;
@@ -457,6 +513,126 @@ function chartSVG(P){
  });
  return '<svg xmlns="http://www.w3.org/2000/svg" width="'+W+'" height="'+H+'" viewBox="0 0 '+W+' '+H+'">'+s+'</svg>';
 }
+var LK=null,pin="",wait=0,hid=0,fcnt=0,fg=0,ft;
+try{LK=JSON.parse(localStorage.getItem("pv_lock")||"null")}catch(e){}
+function lkSave(){try{if(LK)localStorage.setItem("pv_lock",JSON.stringify(LK));else localStorage.removeItem("pv_lock")}catch(e){}}
+async function hs(p,s){var b=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s+":"+p));return Array.from(new Uint8Array(b)).map(function(x){return ("0"+x.toString(16)).slice(-2)}).join("")}
+function b64(b){return btoa(String.fromCharCode.apply(null,new Uint8Array(b)))}
+function unb64(s){return Uint8Array.from(atob(s),function(c){return c.charCodeAt(0)})}
+function dots(){var n=LK?LK.n:4,h="";for(var i=0;i<n;i++)h+='<i class="'+(i<pin.length?"f":"")+'"></i>';$("lkd").innerHTML=h}
+function lockShow(){if(!LK||!LK.h)return;pin="";dots();$("lkm").textContent="";$("lk").className="on";$("lkf").style.visibility=LK.w?"visible":"hidden";if(LK.w)bio()}
+function lockHide(){$("lk").className="";pin=""}
+async function bio(){try{await navigator.credentials.get({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),allowCredentials:[{type:"public-key",id:unb64(LK.w)}],userVerification:"required",timeout:60000}});lockHide()}catch(e){}}
+async function lkey(k){
+ if(!LK)return;
+ if(k==="b"){pin=pin.slice(0,-1);dots();return}
+ if(Date.now()<wait){$("lkm").textContent="Poczekaj chwilę i spróbuj ponownie.";return}
+ if(pin.length>=LK.n)return;
+ pin+=k;dots();
+ if(pin.length===LK.n){
+  if(await hs(pin,LK.s)===LK.h){fcnt=0;lockHide()}
+  else{fcnt++;pin="";dots();if(fcnt>=5){wait=Date.now()+30000;fcnt=0;$("lkm").textContent="Za dużo prób. Poczekaj 30 s."}else $("lkm").textContent="Błędny PIN."}
+ }
+}
+(function(){
+ var h="";["1","2","3","4","5","6","7","8","9","f","0","b"].forEach(function(k){h+='<button data-k="'+k+'"'+(k==="f"?' id="lkf" aria-label="Odcisk palca"':'')+'>'+(k==="b"?"⌫":k==="f"?"👆":k)+'</button>'});
+ $("lkk").innerHTML=h;
+ [].forEach.call($("lkk").children,function(b){b.onclick=function(){var k=b.dataset.k;if(k==="f")bio();else lkey(k)}});
+ $("lkf").style.visibility=LK&&LK.w?"visible":"hidden";dots();
+ if(LK&&LK.h&&LK.w)bio();
+})();
+$("lkx").onclick=function(){
+ if(!fg){fg=1;$("lkm").textContent="To usunie WSZYSTKIE dane i blokadę. Kliknij ponownie, aby potwierdzić.";ft=setTimeout(function(){fg=0},6000);return}
+ clearTimeout(ft);fg=0;R={};S={price:1.4,k:0.8,name:"Instalacja PV Dom",kwp:3.8};LK=null;lkSave();save();lockHide();all();
+};
+document.addEventListener("visibilitychange",function(){if(document.hidden)hid=Date.now();else if(LK&&LK.h&&hid&&Date.now()-hid>30000)lockShow()});
+function renderSec(){
+ var on=LK&&LK.h,pk=!!window.PublicKeyCredential,h='<p class="lb"><i style="background:var(--r)"></i>Zabezpieczenie aplikacji</p>';
+ h+='<div class="fld"><input id="sp" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="'+(on?"nowy PIN":"PIN, 4–6 cyfr")+'"></div>';
+ h+='<button class="btn" id="sb">'+(on?"Zmień PIN":"Włącz blokadę PIN-em")+'</button>';
+ if(on)h+='<button class="btn alt" id="slk">Zablokuj teraz</button>';
+ if(on&&pk)h+='<button class="btn alt" id="sbio">'+(LK.w?"Wyłącz odcisk palca":"Włącz odcisk palca")+'</button>';
+ if(on)h+='<button class="btn sec" id="soff">Wyłącz blokadę</button>';
+ h+='<div class="msg" id="sm" style="color:var(--g)" role="status"></div><p class="hint">Blokada pojawia się przy otwarciu aplikacji i po ponad 30 s w tle. To zabezpieczenie ekranu, a nie szyfrowanie danych. Jeśli zapomnisz PIN, jedyna droga to usunięcie danych, więc rób kopie .json.</p>';
+ $("sec").innerHTML=h;
+ $("sb").onclick=async function(){
+  var v=$("sp").value;if(!/^\d{4,6}$/.test(v)){$("sm").textContent="PIN musi mieć 4–6 cyfr.";return}
+  try{var s=Array.from(crypto.getRandomValues(new Uint8Array(8))).join("");LK={s:s,h:await hs(v,s),n:v.length,w:LK?LK.w:null};lkSave();renderSec();$("sm").textContent="PIN zapisany."}catch(e){$("sm").textContent="Nie udało się zapisać PIN."}
+ };
+ if($("slk"))$("slk").onclick=lockShow;
+ if($("sbio"))$("sbio").onclick=async function(){
+  if(LK.w){LK.w=null;lkSave();renderSec();return}
+  try{var c=await navigator.credentials.create({publicKey:{challenge:crypto.getRandomValues(new Uint8Array(32)),rp:{name:"Kalkulator PV"},user:{id:crypto.getRandomValues(new Uint8Array(16)),name:"kalkulator-pv",displayName:"Kalkulator PV"},pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required"},timeout:60000}});LK.w=b64(c.rawId);lkSave();renderSec();$("sm").textContent="Odcisk palca włączony."}
+  catch(e){$("sm").textContent="Nie udało się włączyć odcisku palca na tym urządzeniu."}
+ };
+ if($("soff"))$("soff").onclick=function(){LK=null;lkSave();renderSec()};
+}
+function renderFr(P){
+ var T=totals(P,Y),el=$("frc"),hd='<p class="lb"><i style="background:var(--b)"></i>Prognoza rozliczenia rocznego '+Y+'</p>';
+ if(!T.n){el.innerHTML=hd+'<p class="empty">Dodaj co najmniej dwa odczyty w roku '+Y+', aby zobaczyć prognozę.</p>';return}
+ var last=T.m[T.m.length-1],sh=0;T.m.forEach(function(m){sh+=SH[m]});
+ var annual=T.prod/sh*100,ac=T.prod>0?T.self/T.prod:0,avgC=T.cons/T.n;
+ function run(fac){
+  var e=0,im=0;
+  for(var m=last+1;m<12;m++){var pm=annual*fac*SH[m]/100,q=P[ky(Y-1,m)],cm=q?q.cons:avgC,sf=Math.min(pm*ac,cm);e+=pm-sf;im+=cm-sf}
+  var bil=S.k*(T.exp+e)-(T.imp+im);return {e:e,im:im,bil:bil,zl:bil*S.price}
+ }
+ var mid=run(1),lo=run(.85),hi=run(1.15),neg=mid.bil<0,col=neg?"var(--r)":"var(--g)",a=Math.min(lo.zl,hi.zl),b=Math.max(lo.zl,hi.zl),left=11-last;
+ el.innerHTML=hd+
+  kv("Bilans na dziś","BD",T.bil<0?"var(--r)":"var(--g)",n1(T.bil),"kWh",f(T.bz,2)+" zł","Stan do końca: "+MP[last].toLowerCase()+" ("+T.n+" mies. z danymi).")+
+  kv("Prognoza na koniec roku","PR",col,n1(mid.bil),"kWh",f(mid.zl,2)+" zł ("+(neg?"do zapłaty":"nadwyżka")+")",left?"Do końca roku zostało "+left+" mies.: oddanie ok. "+n1(mid.e)+" kWh, pobór z sieci ok. "+n1(mid.im)+" kWh.":"Rok jest kompletny, to wynik rzeczywisty.")+
+  (left?kv("Możliwy przedział","±","var(--y)",f(a,0)+" … "+f(b,0),"zł","","Przy produkcji niższej i wyższej o 15% od prognozy (cena "+fm(S.price)+" zł/kWh)."):"")+
+  '<p class="hint">Założenia: produkcja wg typowego rozkładu sezonowego w Polsce, zużycie jak w tym samym miesiącu ubiegłego roku (a bez niego średnia z miesięcy z danymi), autokonsumpcja '+n1(ac*100)+'% jak dotąd. To wartości orientacyjne.</p>';
+}
+var WK="pv_wx";
+function wxIcon(c){
+ var cl='<path d="M14 34h20a7 7 0 0 0 .8-13.95A10 10 0 0 0 15.2 19 7.5 7.5 0 0 0 14 34z" fill="#d6dae1"/>',cu='<g transform="translate(0,-5)">'+cl+'</g>',b;
+ if(c===0)b='<circle cx="24" cy="24" r="9" fill="#f5a623"/>'+[0,45,90,135,180,225,270,315].map(function(a){return '<line x1="24" y1="8" x2="24" y2="12" stroke="#f5a623" stroke-width="3" stroke-linecap="round" transform="rotate('+a+' 24 24)"/>'}).join("");
+ else if(c<=2)b='<circle cx="32" cy="16" r="8" fill="#f5a623"/>'+cl;
+ else if(c===3)b=cl;
+ else if(c===45||c===48)b=cu+'<line x1="14" y1="37" x2="34" y2="37" stroke="#aab1bd" stroke-width="3" stroke-linecap="round"/><line x1="18" y1="43" x2="38" y2="43" stroke="#aab1bd" stroke-width="3" stroke-linecap="round"/>';
+ else if((c>=51&&c<=67)||(c>=80&&c<=82))b=cu+[[17,36,15,43],[25,36,23,43],[33,36,31,43]].map(function(l){return '<line x1="'+l[0]+'" y1="'+l[1]+'" x2="'+l[2]+'" y2="'+l[3]+'" stroke="#3b82f6" stroke-width="3" stroke-linecap="round"/>'}).join("");
+ else if((c>=71&&c<=77)||c===85||c===86)b=cu+'<circle cx="17" cy="38" r="2.5" fill="#9ec5ff"/><circle cx="25" cy="42" r="2.5" fill="#9ec5ff"/><circle cx="33" cy="38" r="2.5" fill="#9ec5ff"/>';
+ else if(c>=95)b=cu+'<polygon points="27,31 20,41 25,41 22,48 31,36 26,36" fill="#f5a623"/>';
+ else b=cl;
+ return '<svg viewBox="0 0 48 48" aria-hidden="true">'+b+'</svg>';
+}
+function wxName(c){return c===0?"słonecznie":c<=2?"częściowe zachmurzenie":c===3?"pochmurno":(c===45||c===48)?"mgła":((c>=51&&c<=67)||(c>=80&&c<=82))?"deszcz":((c>=71&&c<=77)||c===85||c===86)?"śnieg":c>=95?"burza":"zachmurzenie"}
+function wxRender(d){
+ var DN=["niedz.","pon.","wt.","śr.","czw.","pt.","sob."],h="",n=0,t0=new Date(),ts=t0.getFullYear()+"-"+("0"+(t0.getMonth()+1)).slice(-2)+"-"+("0"+t0.getDate()).slice(-2);
+ for(var i=0;i<d.time.length;i++){
+  if(d.time[i]<ts)continue;
+  var p=d.time[i].split("-"),dt=new Date(+p[0],+p[1]-1,+p[2]);
+  h+='<div class="wd'+(n++?'':' today')+'" title="'+wxName(d.weather_code[i])+'"><span>'+DN[dt.getDay()]+'</span>'+wxIcon(d.weather_code[i])+'<span class="t">'+Math.round(d.temperature_2m_max[i])+'° <span>'+Math.round(d.temperature_2m_min[i])+'°</span></span></div>';
+ }
+ $("wx").innerHTML=h||'<div class="wm">Brak danych pogodowych.</div>';
+}
+async function wxLoad(force){
+ def();
+ var c=null;try{c=JSON.parse(localStorage.getItem(WK)||"null")}catch(e){}
+ var ok=c&&c.lat===S.lat&&c.lon===S.lon;
+ if(ok){wxRender(c.d);if(!force&&Date.now()-c.t<18e5)return}
+ try{
+  var r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+S.lat+"&longitude="+S.lon+"&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=8&timezone=auto");
+  if(!r.ok)throw 0;
+  var j=await r.json();
+  try{localStorage.setItem(WK,JSON.stringify({t:Date.now(),lat:S.lat,lon:S.lon,d:j.daily}))}catch(e){}
+  wxRender(j.daily);
+ }catch(e){if(!ok)$("wx").innerHTML='<div class="wm">Pogoda niedostępna: brak internetu. W podglądzie w Claude pobieranie pogody jest zablokowane.</div>'}
+}
+function renderWxSet(){
+ $("wcard").innerHTML='<p class="lb"><i style="background:var(--b)"></i>Pogoda</p><div class="fld"><input id="wc" placeholder="Miejscowość" value="'+(S.city||"")+'" autocomplete="off"><span>miasto</span></div><button class="btn" id="wb">Zapisz miejscowość</button><div class="msg" id="wm" style="color:var(--g)" role="status"></div><p class="hint">Prognoza na kilka dni (Open-Meteo) pokazuje się pod paskiem z datą i godziną. Wymaga internetu.</p>';
+ $("wb").onclick=async function(){
+  var c=$("wc").value.trim(),m=$("wm");if(!c)return;m.textContent="Szukam…";
+  try{
+   var r=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&language=pl&format=json&name="+encodeURIComponent(c)),j=await r.json();
+   if(!j.results||!j.results.length){m.textContent="Nie znaleziono takiej miejscowości.";return}
+   var g=j.results[0];S.lat=g.latitude;S.lon=g.longitude;S.city=g.name;save();wxLoad(true);renderWxSet();$("wm").textContent="Ustawiono: "+g.name+(g.admin1?", "+g.admin1:"")+"."
+  }catch(e){m.textContent="Brak połączenia z internetem."}
+ };
+}
+setTimeout(wxLoad,0);setInterval(wxLoad,18e5);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)wxLoad()});
 function tick(){var d=new Date();$("clk").innerHTML=d.toLocaleDateString("pl-PL",{weekday:"long",day:"numeric",month:"long",year:"numeric"})+' · <b>'+d.toLocaleTimeString("pl-PL",{hour:"2-digit",minute:"2-digit"})+'</b>'}
 tick();setInterval(tick,1000);
 var cl=0,ct;
@@ -490,7 +666,7 @@ $("ts").onclick=function(){
 };
 function all(){
  def();var P=calc();$("yl").textContent=Y;
- renderRes(P);renderChips();loadForm();renderYear(P);renderFc(P);renderStruct(P);renderYSum(P);renderYX(P);renderBat(P);renderPrices();renderBnr();
+ renderRes(P);renderChips();loadForm();renderYear(P);renderFc(P);renderStruct(P);renderYSum(P);renderYX(P);renderBat(P);renderFr(P);renderPrices();renderBnr();renderSec();renderWxSet();
  $("tp").value=fm(S.price);$("tk").value=fm(S.k);$("tw").value=fm(S.kwp);$("tu").value=fm(S.yield);
 }
 var MP=["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec","Lipiec","Sierpień","Wrzesień","Październik","Listopad","Grudzień"];
