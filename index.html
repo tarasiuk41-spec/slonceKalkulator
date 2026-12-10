@@ -137,7 +137,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 <button class="btn" id="sv">Zapisz odczyt</button>
 <button class="btn sec" id="dl" hidden>Usuń odczyt</button>
 <div class="msg" id="msg" role="alert"></div>
-<p class="hint">Wpisz stany liczników na koniec miesiąca. Pierwszy odczyt jest punktem startowym – wyniki liczą się od drugiego. Odczyt z produkcją 0 też jest punktem startowym (np. gdy brak danych z falownika).</p>
+<p class="hint">Wpisz stany liczników na koniec miesiąca. Pierwszy odczyt jest punktem startowym – wyniki liczą się od drugiego. Puste pole produkcji oznacza brak danych z falownika. Wpisz 0 tylko dla rzeczywistej zerowej produkcji.</p>
 </div>
 <div class="card"><p class="lb"><i style="background:var(--g)"></i>Struktura energii</p>
 <div class="chips mini" id="schips"></div>
@@ -146,6 +146,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 </section>
 
 <section id="s1" hidden>
+<div class="card" id="pv-bill"></div>
 <div id="ysum"></div>
 <div class="card"><p class="lb"><i style="background:var(--g)"></i>Produkcja w miesiącach</p>
 <svg id="c1" viewBox="0 0 340 200" width="100%" role="img" aria-label="Wykres produkcji"></svg>
@@ -171,7 +172,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 <div class="fld"><input id="tu" inputmode="decimal"><span>kWh/kWp</span></div>
 <button class="btn" id="ts">Zapisz taryfę</button>
 <div class="msg" id="tm" role="alert"></div>
-<p class="hint">Cena podstawiana jest do nowych odczytów. Bilans = współczynnik × oddanie − pobór. Ujemny bilans to energia do zapłaty.</p>
+<p class="hint">Cena podstawiana jest do nowych odczytów. Bilans = współczynnik × oddanie − pobór. Ujemny bilans oznacza modelowy niedobór. Kwoty na fakturze zależą od rozliczenia PGE i opłat.</p>
 </div>
 <div class="card" id="wcard"></div>
 <div class="card" id="sec"></div>
@@ -195,7 +196,7 @@ svg text.vl{fill:var(--tx);font-weight:700}
 
 <section id="s3" hidden><div class="card" id="fc2"></div>
 <div class="card" id="frc"></div>
-<div class="card" id="bat"></div></section>
+<div class="card" id="pv-expand"></div><div class="card" id="bat"></div></section>
 </main>
 
 <nav role="tablist">
@@ -206,14 +207,12 @@ svg text.vl{fill:var(--tx);font-weight:700}
 </nav>
 
 <script>
-var KEY="pv3",S={price:1.4,k:0.8,name:"Instalacja PV Dom",kwp:3.8},R={},now=new Date(),Y=now.getFullYear(),M=now.getMonth(),raw=null;
-var SEED=[["2025-12",0,10815,9079],["2026-01",86,11207,9128],["2026-02",167,11495,9233],["2026-03",452,11712,9584],["2026-04",495,11914,9951],["2026-05",554,12110,10363],["2026-06",539,12377,10699],["2026-07",502,12684,11017],["2026-08",497.7,12920,11370],["2026-09",324,13250,11572],["2026-10",176,13583,11676]];
+var KEY="pv3",S={price:1.10,k:0.8,name:"Instalacja PV Dom",kwp:3.8},R={},now=new Date(),Y=now.getFullYear(),M=now.getMonth(),raw=null;
 try{raw=localStorage.getItem(KEY)}catch(e){}
 if(raw){try{var j=JSON.parse(raw);if(j.S)S=j.S;if(j.R)R=j.R}catch(e){}}
-else{SEED.forEach(function(x){R[x[0]]={p:x[1],i:x[2],e:x[3],c:1.4}});save()}
 function save(){try{localStorage.setItem(KEY,JSON.stringify({S:S,R:R}))}catch(e){}}
 function $(i){return document.getElementById(i)}
-function num(s){var n=parseFloat(String(s).replace(/\s/g,"").replace(",","."));return isNaN(n)?null:n}
+function num(s){if(s==null)return null;var t=String(s).trim().replace(/\s/g,"").replace(",",".");if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(t))return null;var n=Number(t);return Number.isFinite(n)?n:null}
 function f(n,d){return n.toLocaleString("pl-PL",{minimumFractionDigits:d,maximumFractionDigits:d,useGrouping:false})}
 function fm(n){return String(n).replace(".",",")}
 function zl(n){return (n>0?"+":"")+f(n,2)+" zł"}
@@ -223,12 +222,25 @@ function keys(){return Object.keys(R).sort()}
 function prevKey(k){return keys().filter(function(x){return x<k}).pop()}
 function nextKey(k){return keys().filter(function(x){return x>k})[0]}
 
+function monthIndex(k){var a=k.split("-");return Number(a[0])*12+Number(a[1]);}
+function hasProduction(r){return !!r&&Number.isFinite(r.p)&&r.p>=0&&(r.p!==0||r.pKnown===true);}
+function readingStatus(k){
+ var b=R[k],last=prevKey(k),a=R[last];
+ if(!b)return "Brak odczytu";
+ if(!a)return "Odczyt bazowy";
+ if(monthIndex(k)-monthIndex(last)!==1)return "Okres wielomiesięczny ("+last+" → "+k+"); bez podziału na miesiące";
+ if(!Number.isFinite(a.i)||!Number.isFinite(b.i)||!Number.isFinite(a.e)||!Number.isFinite(b.e)||b.i<a.i||b.e<a.e)return "Niespójne stany liczników";
+ if(!hasProduction(b))return "Brak potwierdzonej produkcji";
+ if(b.e-a.e>b.p+0.001)return "Oddanie większe od produkcji; sprawdź odczyty";
+ return "";
+}
 function calc(){
  var ks=keys(),P={};
  for(var n=1;n<ks.length;n++){
-  if(R[ks[n]].p===0)continue;
-  var a=R[ks[n-1]],b=R[ks[n]],imp=b.i-a.i,exp=b.e-a.e,prod=b.p,self=Math.max(0,prod-exp),bil=S.k*exp-imp;
-  P[ks[n]]={prod:prod,imp:imp,exp:exp,self:self,cons:imp+self,bil:bil,wart:self*b.c,bz:bil*b.c,cost:(imp+self)*b.c,pv:prod*b.c};
+  var k=ks[n];
+  if(readingStatus(k))continue;
+  var a=R[ks[n-1]],b=R[k],imp=b.i-a.i,exp=b.e-a.e,prod=b.p,self=Math.max(0,prod-exp),bil=S.k*exp-imp,c=Number.isFinite(b.c)?b.c:S.price;
+  P[k]={prod:prod,imp:imp,exp:exp,self:self,cons:imp+self,bil:bil,wart:self*c,bz:bil*c,cost:(imp+self)*c,pv:prod*c};
  }
  return P;
 }
@@ -246,11 +258,11 @@ function renderRes(P){
  var T=totals(P,Y),sal=T.wart+T.bz,pay=T.bz<0,ac=T.prod>0?T.self/T.prod*100:0;
  $("res").innerHTML=
   card("Produkcja PV","var(--g)",f(T.prod,1),"kWh","var(--g)",f(T.pv,2)+" zł","wartość")+'<div class="sep"></div>'+
-  card("Całkowite zużycie","var(--y)",f(T.cons,1),"kWh","var(--y)",f(T.cost,2)+" zł","koszt")+'<div class="sep"></div>'+
+  card("Całkowite zużycie","var(--y)",f(T.cons,1),"kWh","","","")+'<div class="sep"></div>'+
   card("Wartość energii","var(--b)",f(T.wart,2)+" zł","","var(--b)","","")+
   '<span class="pill" style="color:var(--b);border-color:color-mix(in srgb,var(--b) 35%,transparent);background:color-mix(in srgb,var(--b) 10%,transparent)"><small>Oszczędność PV · autokonsumpcja '+f(ac,1)+'%</small></span><div class="sep"></div>'+
-  card("Bilans ("+fm(S.k)+")",T.bil<0?"var(--r)":"var(--g)",f(T.bil,1),"kWh",T.bil<0?"var(--r)":"var(--g)",f(T.bz,2)+" zł",pay?"do zapłaty":"nadwyżka")+'<div class="sep"></div>'+
-  card("Saldo finansowe",sal<0?"var(--r)":"var(--g)",zl(sal),"",sal<0?"var(--r)":"var(--g)",sal<0?"Strata":"Zysk netto","");
+  card("Bilans ("+fm(S.k)+")",T.bil<0?"var(--r)":"var(--g)",f(T.bil,1),"kWh",T.bil<0?"var(--r)":"var(--g)",f(T.bz,2)+" zł",pay?"niedobór modelowy":"nadwyżka modelowa")+'<div class="sep"></div>'+
+  card("Szacowany bilans PV",sal<0?"var(--r)":"var(--g)",zl(sal),"",sal<0?"var(--r)":"var(--g)",sal<0?"Ujemny":"Dodatni","")+'<p class="hint">Szacunek z pełnych miesięcy: '+T.n+'/12. To nie rachunek PGE ani nadpłata.</p>';
 }
 
 function renderChips(){
@@ -261,18 +273,18 @@ function renderChips(){
 }
 function loadForm(){
  var k=ky(Y,M),r=R[k],p=R[prevKey(k)]||{};
- $("fp").value=r?fm(r.p):"";$("fi").value=r?fm(r.i):"";$("fe").value=r?fm(r.e):"";$("fc").value=fm(r?r.c:S.price);
- $("fp").placeholder=p.p!=null?"ostatnio "+fm(p.p):"0";$("fi").placeholder=p.i!=null?"ostatnio "+fm(p.i):"0";$("fe").placeholder=p.e!=null?"ostatnio "+fm(p.e):"0";
- $("dl").hidden=!r;$("msg").textContent="";$("yb").textContent=Y;
+ $("fp").value=hasProduction(r)?fm(r.p):"";$("fi").value=r?fm(r.i):"";$("fe").value=r?fm(r.e):"";$("fc").value=fm(r?r.c:S.price);
+ $("fp").placeholder=hasProduction(p)?"ostatnio "+fm(p.p):"brak danych";$("fi").placeholder=p.i!=null?"ostatnio "+fm(p.i):"0";$("fe").placeholder=p.e!=null?"ostatnio "+fm(p.e):"0";
+ $("dl").hidden=!r;$("msg").textContent=r?readingStatus(k):"";$("yb").textContent=Y;
 }
 $("sv").onclick=function(){
  var p=num($("fp").value),i=num($("fi").value),e=num($("fe").value),c=num($("fc").value),k=ky(Y,M),m=$("msg");
- if(p===null||i===null||e===null||c===null){m.textContent="Uzupełnij produkcję, oba liczniki i cenę.";return}
+ if(i===null||e===null||c===null||(p===null&&$("fp").value.trim())){m.textContent="Podaj oba stany liczników i cenę. Produkcję podaj liczbowo lub zostaw pustą.";return}
  if(p<0||i<0||e<0||c<0){m.textContent="Wartości nie mogą być ujemne.";return}
  var a=R[prevKey(k)],z=R[nextKey(k)];
  if(a&&(i<a.i||e<a.e)){m.textContent="Któryś stan jest niższy niż w poprzednim odczycie.";return}
  if(z&&(i>z.i||e>z.e)){m.textContent="Któryś stan jest wyższy niż w kolejnym odczycie.";return}
- R[k]={p:p,i:i,e:e,c:c};save();all();
+ R[k]={p:p,pKnown:p!==null,i:i,e:e,c:c};save();all();
 };
 $("dl").onclick=function(){delete R[ky(Y,M)];save();all()};
 
@@ -290,15 +302,15 @@ function bars(id,rows,A,B){
  $(id).innerHTML=s;
  var c1=id==="c1",N=c1?{self:"Zużyte na miejscu",exp:"Oddane do sieci"}:{self:"Z paneli",imp:"Pobrane z sieci"},C={self:"var(--g)",exp:"var(--y)",imp:"var(--b)"},j=SEL[id],t=$(id+"t");
  if(j===undefined)t.textContent="Dotknij słupka, aby zobaczyć wartości.";
- else{var r=rows[j];t.innerHTML=r[A]+r[B]>0?'<b>'+MP[j]+' '+Y+'</b><br>'+[A,B].map(function(k){return '<span style="color:'+C[k]+'">●</span> '+N[k]+': '+f(r[k],1)+' kWh'}).join('<br>')+'<br>'+(c1?'Produkcja':'Zużycie')+': <b>'+f(r[A]+r[B],1)+' kWh</b>':'<b>'+MP[j]+' '+Y+'</b><br>brak danych'}
+ else{var r=rows[j];t.innerHTML=!r.missing?'<b>'+MP[j]+' '+Y+'</b><br>'+[A,B].map(function(k){return '<span style="color:'+C[k]+'">●</span> '+N[k]+': '+f(r[k],1)+' kWh'}).join('<br>')+'<br>'+(c1?'Produkcja':'Zużycie')+': <b>'+f(r[A]+r[B],1)+' kWh</b>':'<b>'+MP[j]+' '+Y+'</b><br>brak danych'}
  $(id).onclick=function(ev){var el=ev.target.closest("[data-i]");if(!el)return;var i=+el.getAttribute("data-i");SEL[id]=SEL[id]===i?undefined:i;bars(id,rows,A,B)};
 }
 function renderYear(P){
- var rows=[],z={prod:0,imp:0,exp:0,self:0,cons:0,bil:0,wart:0,bz:0};
+ var rows=[],z={missing:true,prod:0,imp:0,exp:0,self:0,cons:0,bil:0,wart:0,bz:0};
  for(var m=0;m<12;m++)rows.push(P[ky(Y,m)]||z);
  bars("c1",rows,"self","exp");bars("c2",rows,"self","imp");
- var T=totals(P,Y),h='<thead><tr><th>Mies.</th><th>Prod.</th><th>Zużycie</th><th>Autokons.</th><th>Bilans</th><th>Saldo zł</th></tr></thead><tbody>';
- rows.forEach(function(r,i){if(r===z)return;h+='<tr><td>'+MN[i]+'</td><td>'+f(r.prod,0)+'</td><td>'+f(r.cons,0)+'</td><td>'+f(r.self,0)+'</td><td>'+f(r.bil,0)+'</td><td>'+f(r.wart+r.bz,2)+'</td></tr>'});
+ var T=totals(P,Y),h='<caption>Pełne dane: '+T.n+' z 12 miesięcy. Suma obejmuje tylko te miesiące.</caption><thead><tr><th>Mies.</th><th>Prod.</th><th>Zużycie</th><th>Autokons.</th><th>Bilans</th><th>Szacunek zł</th></tr></thead><tbody>';
+ rows.forEach(function(r,i){if(r===z){h+='<tr><td>'+MN[i]+'</td><td colspan="5">'+readingStatus(ky(Y,i))+'</td></tr>';return;}h+='<tr><td>'+MN[i]+'</td><td>'+f(r.prod,0)+'</td><td>'+f(r.cons,0)+'</td><td>'+f(r.self,0)+'</td><td>'+f(r.bil,0)+'</td><td>'+f(r.wart+r.bz,2)+'</td></tr>'});
  h+='</tbody><tfoot><tr><td>Razem</td><td>'+f(T.prod,0)+'</td><td>'+f(T.cons,0)+'</td><td>'+f(T.self,0)+'</td><td>'+f(T.bil,0)+'</td><td>'+f(T.wart+T.bz,2)+'</td></tr></tfoot>';
  $("tb").innerHTML=h;
 }
@@ -313,7 +325,7 @@ function renderStruct(P){
  [].forEach.call($("schips").children,function(b){b.onclick=function(){CM=+b.dataset.m;SB=undefined;renderStruct(P)}});
  var p=P[ky(Y,CM)],t=$("c3t"),c=$("c3");
  if(!p){c.innerHTML='<text x="170" y="120" text-anchor="middle">Brak danych: '+MP[CM]+' '+Y+'</text>';t.textContent="";c.onclick=null;return}
- var D=[["Zużycie","Zużycie domu",p.cons,"kWh","var(--tx)"],["Pobór","Pobranie z sieci",p.imp,"kWh","var(--r)"],["Autokons.","Autokonsumpcja",p.self,"kWh","var(--g)"],["Oddanie","Oddanie do sieci",p.exp,"kWh","#fb923c"],["Magazyn","Energia z magazynu sieci ("+S.k+")",S.k*p.exp,"kWh","var(--b)"],["Wart. zł","Wartość autokonsumpcji",p.wart,"zł","var(--y)"],["Saldo zł","Realne saldo finansowe",p.wart+p.bz,"zł","#8b5cf6"]];
+ var D=[["Zużycie","Zużycie domu",p.cons,"kWh","var(--tx)"],["Pobór","Pobranie z sieci",p.imp,"kWh","var(--r)"],["Autokons.","Autokonsumpcja",p.self,"kWh","var(--g)"],["Oddanie","Oddanie do sieci",p.exp,"kWh","#fb923c"],["Magazyn","Energia z magazynu sieci ("+S.k+")",S.k*p.exp,"kWh","var(--b)"],["Wart. zł","Wartość autokonsumpcji",p.wart,"zł","var(--y)"],["Szacunek zł","Szacowany bilans PV",p.wart+p.bz,"zł","#8b5cf6"]];
  var vs=D.map(function(d){return d[2]}),mx=Math.max(1,Math.max.apply(null,vs)),mn=Math.min(0,Math.min.apply(null,vs)),top=26,bot=205,sc=(bot-top)/(mx-mn),y0=top+mx*sc,st=324/7,w=30,s='<line x1="8" x2="332" y1="'+y0+'" y2="'+y0+'" stroke="var(--ln)" stroke-dasharray="4 4"/>';
  D.forEach(function(d,i){
   var v=d[2],hh=Math.abs(v)*sc,x=8+i*st+(st-w)/2,y=v>=0?y0-hh:y0;
@@ -338,7 +350,7 @@ function renderYSum(P){
  kv("Pobór całkowity (zużycie)","PC","var(--y)",n1(T.cons),"kWh","","Całkowity prąd zużyty w gospodarstwie domowym (produkcja własna + pobranie z sieci).")+
  kv("Pobranie z sieci","PS","var(--r)",n1(T.imp),"kWh","","Energia pobrana z sieci energetycznej (licznik 1.8.0).")+
  kv("Produkcja po opuście ("+S.k+")","PO","var(--g)",n1(T.prod-T.exp*(1-S.k)),"kWh","","Produkcja z falownika pomniejszona o "+n1((1-S.k)*100)+"% energii oddanej do sieci (autokonsumpcja + "+S.k+" × oddanie).")+
- kv("Roczny bilans ("+S.k+")",neg?"B-":"B+",cb,n1(T.bil),"kWh",f(T.bz,2)+" zł ("+(neg?"do zapłaty":"nadwyżka")+")","Narastający roczny bilans ilościowy ("+S.k+" × oddanie do sieci minus pobranie) wyliczony od stycznia do grudnia. Masz bilans "+(neg?"ujemny":"dodatni")+" w rozliczeniu rocznym.")+'</div>'+
+ kv("Roczny bilans ("+S.k+")",neg?"B-":"B+",cb,n1(T.bil),"kWh",f(T.bz,2)+" zł ("+(neg?"niedobór modelowy":"nadwyżka modelowa")+")","Narastający roczny bilans ilościowy ("+S.k+" × oddanie do sieci minus pobranie) wyliczony od stycznia do grudnia. To szacunek z liczników, nie rozliczenie PGE.")+'</div>'+
  '<div class="card"><p class="lb"><i style="background:var(--g)"></i>Produkcja i bilans roku</p>'+
  kv("Produkcja z falownika","PF","var(--g)",n1(T.prod),"kWh","","Całkowita roczna ilość energii wygenerowanej przez panele fotowoltaiczne.")+
  kv("Autokonsumpcja","AK","var(--g)",n1(T.self),"kWh","("+n1(ac)+"%)","Suma wyprodukowanej energii zużytej bezpośrednio na potrzeby bieżące. Stanowi <b>"+n1(ac)+"%</b> całkowitej rocznej produkcji PV.")+
@@ -461,8 +473,8 @@ async function pdfReport(){
   if(typeof pdfMake==="undefined"){await loadJS(PDFJS[0]);await loadJS(PDFJS[1])}
   var P=calc(),T=totals(P,Y),ac=T.prod>0?T.self/T.prod*100:0,pk=T.cons>0?T.self/T.cons*100:0;
   function c(t,b){return {text:t,alignment:"right",bold:!!b}}
-  var kp=[["Produkcja z falownika",n1(T.prod)+" kWh"],["Całkowite zużycie",n1(T.cons)+" kWh"],["Autokonsumpcja",n1(T.self)+" kWh ("+n1(ac)+"%)"],["Pokrycie potrzeb",n1(pk)+"%"],["Pobranie z sieci",n1(T.imp)+" kWh"],["Oddanie do sieci",n1(T.exp)+" kWh"],["Bilans ("+S.k+")",n1(T.bil)+" kWh ("+f(T.bz,2)+" zł)"],["Suma oszczędności",f(T.wart,2)+" zł"],["Saldo finansowe",f(T.wart+T.bz,2)+" zł"]];
-  var rows=[[{text:"Miesiąc",bold:true},c("Produkcja",1),c("Zużycie",1),c("Autokons.",1),c("Bilans",1),c("Saldo zł",1)]];
+  var kp=[["Produkcja z falownika",n1(T.prod)+" kWh"],["Całkowite zużycie",n1(T.cons)+" kWh"],["Autokonsumpcja",n1(T.self)+" kWh ("+n1(ac)+"%)"],["Pokrycie potrzeb",n1(pk)+"%"],["Pobranie z sieci",n1(T.imp)+" kWh"],["Oddanie do sieci",n1(T.exp)+" kWh"],["Bilans ("+S.k+")",n1(T.bil)+" kWh ("+f(T.bz,2)+" zł)"],["Suma oszczędności",f(T.wart,2)+" zł"],["Szacowany bilans PV",f(T.wart+T.bz,2)+" zł"]];
+  var rows=[[{text:"Miesiąc",bold:true},c("Produkcja",1),c("Zużycie",1),c("Autokons.",1),c("Bilans",1),c("Szacunek zł",1)]];
   T.m.forEach(function(i){var p=P[ky(Y,i)];rows.push([MP[i],c(n1(p.prod)),c(n1(p.cons)),c(n1(p.self)),c(n1(p.bil)),c(f(p.wart+p.bz,2))])});
   rows.push([{text:"Razem",bold:true},c(n1(T.prod),1),c(n1(T.cons),1),c(n1(T.self),1),c(n1(T.bil),1),c(f(T.wart+T.bz,2),1)]);
   var def2={pageMargins:[40,40,40,40],defaultStyle:{fontSize:10},content:[
@@ -543,7 +555,7 @@ async function lkey(k){
 })();
 $("lkx").onclick=function(){
  if(!fg){fg=1;$("lkm").textContent="To usunie WSZYSTKIE dane i blokadę. Kliknij ponownie, aby potwierdzić.";ft=setTimeout(function(){fg=0},6000);return}
- clearTimeout(ft);fg=0;R={};S={price:1.4,k:0.8,name:"Instalacja PV Dom",kwp:3.8};LK=null;lkSave();save();lockHide();all();
+ clearTimeout(ft);fg=0;R={};S={price:1.10,k:0.8,name:"Instalacja PV Dom",kwp:3.8};LK=null;lkSave();save();lockHide();all();
 };
 document.addEventListener("visibilitychange",function(){if(document.hidden)hid=Date.now();else if(LK&&LK.h&&hid&&Date.now()-hid>30000)lockShow()});
 function renderSec(){
@@ -569,7 +581,7 @@ function renderSec(){
 }
 function renderFr(P){
  var T=totals(P,Y),el=$("frc"),hd='<p class="lb"><i style="background:var(--b)"></i>Prognoza rozliczenia rocznego '+Y+'</p>';
- if(!T.n){el.innerHTML=hd+'<p class="empty">Dodaj co najmniej dwa odczyty w roku '+Y+', aby zobaczyć prognozę.</p>';return}
+ if(T.n<2||T.m.some(function(m,i){return m!==i})){el.innerHTML=hd+'<p class="empty">Prognoza wymaga co najmniej dwóch kolejnych pełnych miesięcy od stycznia bez luk.</p>';return}
  var last=T.m[T.m.length-1],sh=0;T.m.forEach(function(m){sh+=SH[m]});
  var annual=T.prod/sh*100,ac=T.prod>0?T.self/T.prod:0,avgC=T.cons/T.n;
  function run(fac){
@@ -640,17 +652,17 @@ $("xc").onclick=function(){
  var b=this;
  if(!cl){cl=1;b.textContent="Na pewno? Kliknij ponownie, aby usunąć wszystko";fmsg("Tej operacji nie można cofnąć. Najpierw możesz pobrać kopię (.json).");ct=setTimeout(function(){cl=0;b.textContent="Wyczyść wszystkie dane"},6000);return}
  clearTimeout(ct);cl=0;b.textContent="Wyczyść wszystkie dane";
- R={};S={price:1.4,k:0.8,name:"Instalacja PV Dom",kwp:3.8};SEL={};SL={};SB=undefined;CM=undefined;
+ R={};S={price:1.10,k:0.8,name:"Instalacja PV Dom",kwp:3.8};SEL={};SL={};SB=undefined;CM=undefined;
  save();all();fmsg("Wszystkie dane zostały usunięte.");
 };
 var SH=[3,5,9,12,14,14,14,12,8,5,2,2];
 function renderFc(P){
  var T=totals(P,Y);
- if(!T.n){$("fc2").innerHTML='<p class="empty">Dodaj co najmniej dwa odczyty w roku '+Y+', aby zobaczyć prognozę.</p>';return}
+ if(T.n<2||T.m.some(function(m,i){return m!==i})){$("fc2").innerHTML='<p class="empty">Prognoza wymaga co najmniej dwóch kolejnych pełnych miesięcy od stycznia bez luk.</p>';return}
  var sh=0;T.m.forEach(function(m){sh+=SH[m]});
  var pp=T.prod/sh*100,pc=T.cons/T.n*12,ac=T.prod>0?T.self/T.prod:0;
  $("fc2").innerHTML=card("Prognoza produkcji "+Y,"var(--g)",f(pp,0),"kWh","var(--g)",f(pp*ac,0)+" kWh","autokonsumpcja")+'<div class="sep"></div>'+
- card("Prognoza zużycia","var(--y)",f(pc,0),"kWh","var(--y)",f(pc*(S.price),0)+" zł","koszt")+
+ card("Prognoza zużycia","var(--y)",f(pc,0),"kWh","","","")+
  '<p class="hint">Szacunek na podstawie '+T.n+' mies. z danymi: produkcja wg typowego rozkładu sezonowego w Polsce, zużycie jako średnia miesięczna × 12. To wartości orientacyjne.</p>';
 }
 
@@ -664,9 +676,52 @@ $("ts").onclick=function(){
  if(p===null||k===null||p<0||k<0||k>1.5){$("tm").textContent="Podaj poprawną cenę i współczynnik (np. 0,8).";return}
  S.price=p;S.k=k;var w=num($("tw").value),u=num($("tu").value);if(w!==null&&w>0)S.kwp=w;if(u!==null&&u>0)S.yield=u;save();$("tm").textContent="";all();
 };
+function pvField(id,label,unit,value){
+ return '<label class="lb" for="'+id+'">'+label+'</label><div class="fld"><input id="'+id+'" inputmode="decimal" autocomplete="off" value="'+(typeof value==="number"&&Number.isFinite(value)?fm(value):"")+'"><span>'+unit+'</span></div>';
+}
+function renderPvBill(){
+ var b=S.pge||{};
+ $("pv-bill").innerHTML='<p class="lb"><i style="background:var(--b)"></i>Faktury PGE · 12 rozliczonych miesięcy</p>'+
+ '<p class="hint">Wpisz sumę z rozliczeń rzeczywistych, bez prognoz i odsetek. Te dane są przechowywane tylko w tej przeglądarce i kopii JSON; nie są publikowane w GitHubie.</p>'+
+ pvField("pge-paid","Energia odpłatna po opuście","kWh",b.paid)+
+ pvField("pge-cost","Koszt energii i dystrybucji brutto","zł",b.cost)+
+ pvField("pge-floor","Roczne koszty, które zakładasz po pokryciu deficytu","zł",b.floor)+
+ '<button class="btn" id="pge-save">Zapisz dane z faktur</button><div class="msg" role="status" id="pge-msg"></div>'+
+ (Number.isFinite(b.cost)&&Number.isFinite(b.paid)?'<p class="hint">Zapisano koszt '+f(b.cost,2)+' zł, średnio '+f(b.cost/12,2)+' zł miesięcznie'+(b.paid>0?' · koszt z opłatami '+f(b.cost/b.paid,2)+' zł/kWh':'')+'.</p>':'');
+ $("pge-save").onclick=function(){
+  var paid=num($("pge-paid").value),cost=num($("pge-cost").value),floor=num($("pge-floor").value);
+  if(paid===null||cost===null||floor===null||paid<0||cost<0||floor<0||floor>cost){$("pge-msg").textContent="Wpisz trzy liczby z zakresu od zera. Pozostałe koszty nie mogą przekroczyć pełnego rachunku.";return}
+  S.pge={paid:paid,cost:cost,floor:floor};save();renderPvBill();renderPvExpand();$("pge-msg").textContent="Dane zapisane na tym urządzeniu.";
+ };
+}
+function pvScenario(b,k,opt,n,quote){
+ var power=n*opt.watts/1000,annual=power*opt.yield,cover=annual*k,used=Math.min(b.paid,cover),rest=Math.max(0,b.paid-used),saving=Math.min(Math.max(0,b.cost-b.floor),used*opt.rate);
+ return {power:power,annual:annual,rest:rest,saving:saving,cost:b.cost-saving,needed:power>0&&k>0?b.paid/(k*power):null,payback:quote>0&&saving>0?quote/saving:null};
+}
+function renderPvExpand(){
+ var b=S.pge||{},o=S.upgrade||{},watts=o.watts??505,uy=o.yield??900,rate=o.rate??1.10,qa=o.quote3,qb=o.quote4;
+ var out='<p class="lb"><i style="background:var(--y)"></i>Rozbudowa PV · 3 czy 4 panele?</p>'+
+ pvField("up-watts","Moc jednego panelu","Wp",watts)+pvField("up-yield","Założony uzysk nowej części","kWh/kWp/rok",uy)+pvField("up-rate","Koszt dodatkowej kWh bez opustu","zł/kWh",rate)+pvField("up-q3","Łączna wycena 3 paneli (opcjonalnie)","zł",qa)+pvField("up-q4","Łączna wycena 4 paneli (opcjonalnie)","zł",qb)+
+ '<button class="btn" id="up-save">Przelicz i zapisz</button><div class="msg" role="status" id="up-msg"></div>';
+ if([b.paid,b.cost,b.floor].every(Number.isFinite)&&S.k>0&&S.k<=1){
+  var opt={watts:watts,yield:uy,rate:rate};
+  var a=pvScenario(b,S.k,opt,3,qa),c=pvScenario(b,S.k,opt,4,qb);
+  out+='<div class="scroll"><table><thead><tr><th>Szacunek roczny</th><th>3 panele</th><th>4 panele</th></tr></thead><tbody>'+
+  [["Moc dodatkowa","power",2," kWp"],["Produkcja","annual",0," kWh"],["Potrzebny uzysk do pokrycia deficytu","needed",0," kWh/kWp"],["Nadal odpłatne po opuście","rest",0," kWh"],["Koszt po rozbudowie","cost",0," zł"],["Oszczędność","saving",0," zł"],["Prosty zwrot","payback",1," lat"]].map(function(v){
+   function cell(x){return x[v[1]]===null?"—":f(x[v[1]],v[2])+v[3]}
+   return '<tr><td>'+v[0]+'</td><td>'+cell(a)+'</td><td>'+cell(c)+'</td></tr>';
+  }).join("")+'</tbody></table></div>';
+ }else out+='<p class="hint">Aby porównać warianty, zapisz dane w zakładce Rok → Faktury PGE i ustaw opust większy od 0, maksymalnie 1.</p>';
+ $("pv-expand").innerHTML=out+'<p class="hint">Zakładamy oddanie całej dodatkowej produkcji do sieci i wykorzystanie opustu w okresie rozliczeniowym. Uzysk 900 to scenariusz, nie prognoza dla działki. Opłaty, których rozbudowa nie usuwa, pozostają. Zwrot nie uwzględnia zmian cen ani kosztów serwisu.</p>';
+ $("up-save").onclick=function(){
+  var w=num($("up-watts").value),y=num($("up-yield").value),r=num($("up-rate").value),q3=num($("up-q3").value),q4=num($("up-q4").value);
+  if(!(w>0)||!(y>0)||!(r>=0)||r===null||q3<0||q4<0||(q3===null&&$("up-q3").value.trim())||(q4===null&&$("up-q4").value.trim())){$("up-msg").textContent="Podaj dodatnią moc i uzysk oraz poprawne kwoty.";return}
+  S.upgrade={watts:w,yield:y,rate:r,quote3:q3,quote4:q4};save();renderPvExpand();$("up-msg").textContent="Przeliczono.";
+ };
+}
 function all(){
  def();var P=calc();$("yl").textContent=Y;
- renderRes(P);renderChips();loadForm();renderYear(P);renderFc(P);renderStruct(P);renderYSum(P);renderYX(P);renderBat(P);renderFr(P);renderPrices();renderBnr();renderSec();renderWxSet();
+ renderRes(P);renderChips();loadForm();renderYear(P);renderFc(P);renderStruct(P);renderYSum(P);renderYX(P);renderBat(P);renderFr(P);renderPrices();renderBnr();renderPvBill();renderPvExpand();renderSec();renderWxSet();
  $("tp").value=fm(S.price);$("tk").value=fm(S.k);$("tw").value=fm(S.kwp);$("tu").value=fm(S.yield);
 }
 var MP=["Styczeń","Luty","Marzec","Kwiecień","Maj","Czerwiec","Lipiec","Sierpień","Wrzesień","Październik","Listopad","Grudzień"];
@@ -674,16 +729,16 @@ function r2(n){return Math.round(n*100)/100}
 function pc(a,b){return b>0?parseFloat((a/b*100).toFixed(1))+"%":"-"}
 function fmsg(t){$("fm").textContent=t}
 function buildWB(){
- var P=calc(),wb=XLSX.utils.book_new(),ys={},sum=[["Rok","Liczba miesięcy","Produkcja Roczna (kWh)","Pobranie z Sieci (kWh)","Oddanie do Sieci (kWh)","Autokonsumpcja (kWh)","Średnia Autokonsumpcja (%)","Bilans Roczny ("+S.k+") (kWh)","Realne Saldo Roczne (PLN)"]];
- var H=["Miesiąc","Rok","Produkcja Falownika (kWh)","Stan Licznika 1.8.0","Stan Licznika 2.8.0","Pobranie z Sieci (kWh)","Oddanie do Sieci (kWh)","Autokonsumpcja (kWh)","Autokonsumpcja (%)","Całkowite Zużycie Domu (kWh)","Pokrycie Potrzeb (%)","Energia z Magazynu Sieci ("+S.k+")","Bilans Ilościowy Sieci (kWh)","Cena Energii (PLN/kWh)","Wartość Autokonsumpcji (PLN)","Realne Saldo Finansowe (PLN)"];
+ var P=calc(),wb=XLSX.utils.book_new(),ys={},sum=[["Rok","Liczba miesięcy","Produkcja Roczna (kWh)","Pobranie z Sieci (kWh)","Oddanie do Sieci (kWh)","Autokonsumpcja (kWh)","Średnia Autokonsumpcja (%)","Bilans Roczny ("+S.k+") (kWh)","Szacowany Bilans Roczny (PLN)"]];
+ var H=["Miesiąc","Rok","Produkcja Falownika (kWh)","Stan Licznika 1.8.0","Stan Licznika 2.8.0","Pobranie z Sieci (kWh)","Oddanie do Sieci (kWh)","Autokonsumpcja (kWh)","Autokonsumpcja (%)","Całkowite Zużycie Domu (kWh)","Pokrycie Potrzeb (%)","Energia z Magazynu Sieci ("+S.k+")","Bilans Ilościowy Sieci (kWh)","Cena Energii (PLN/kWh)","Wartość Autokonsumpcji (PLN)","Szacowany bilans PV (PLN)","Status danych","Potwierdzona produkcja"];
  keys().forEach(function(k){ys[k.slice(0,4)]=1});
  Object.keys(ys).sort().forEach(function(y){
   y=+y;var rows=[H],T=totals(P,y);
   for(var m=0;m<12;m++){
    var k=ky(y,m),r=R[k],p=P[k];
-   if(!r)rows.push([MP[m],y].concat(Array(14).fill("-")));
-   else if(!p)rows.push([MP[m],y,r2(r.p),r.i,r.e].concat(Array(11).fill("-")));
-   else rows.push([MP[m],y,r2(p.prod),r.i,r.e,r2(p.imp),r2(p.exp),r2(p.self),pc(p.self,p.prod),r2(p.cons),pc(p.self,p.cons),r2(S.k*p.exp),r2(p.bil),r.c,r2(p.wart),r2(p.wart+p.bz)]);
+   if(!r)rows.push([MP[m],y].concat(Array(14).fill("-"),["Brak odczytu","nie"]));
+   else if(!p)rows.push([MP[m],y,hasProduction(r)?r2(r.p):"-",r.i,r.e].concat(Array(8).fill("-"),[r.c,"-","-",readingStatus(k),hasProduction(r)?"tak":"nie"]));
+   else rows.push([MP[m],y,r2(p.prod),r.i,r.e,r2(p.imp),r2(p.exp),r2(p.self),pc(p.self,p.prod),r2(p.cons),pc(p.self,p.cons),r2(S.k*p.exp),r2(p.bil),r.c,r2(p.wart),r2(p.wart+p.bz),"Pełny miesiąc","tak"]);
   }
   rows.push(["PODSUMOWANIE ROKU",y,r2(T.prod),"","",r2(T.imp),r2(T.exp),r2(T.self),pc(T.self,T.prod),r2(T.cons),pc(T.self,T.cons),r2(S.k*T.exp),r2(T.bil),"-",r2(T.wart),r2(T.wart+T.bz)]);
   var ws=XLSX.utils.aoa_to_sheet(rows);ws["!cols"]=H.map(function(h,i){return {wch:i?Math.max(12,h.length*.8):18}});
@@ -712,11 +767,11 @@ function importWB(wb){
   var rows=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1});
   if(nm.indexOf("Zestawienie")===0)rows.slice(1).forEach(function(r){
    var m=MP.indexOf(r[0]),y=+r[1],p=num(r[2]),i=num(r[3]),e=num(r[4]),c=num(r[13]);
-   if(m<0||!y||p===null||i===null||e===null)return;
-   if(c===null)c=S.price;
+   if(m<0||!Number.isInteger(y)||y<1900||y>2200||i===null||e===null||i<0||e<0||p<0)return;
+   if(c===null||c<0)c=S.price;
    var k=ky(y,m),pi=num(r[5]),pe=num(r[6]);
-   if(!prevKey(k)&&pi!==null&&pe!==null)R[ky(m?y:y-1,m?m-1:11)]={p:0,i:r2(i-pi),e:r2(e-pe),c:c};
-   R[k]={p:p,i:i,e:e,c:c};n++;
+   if(!prevKey(k)&&pi!==null&&pe!==null&&pi>=0&&pe>=0)R[ky(m?y:y-1,m?m-1:11)]={p:0,i:r2(i-pi),e:r2(e-pe),c:c};
+   R[k]={p:p,pKnown:p!==null&&(p!==0||r[17]==="tak"),i:i,e:e,c:c};n++;
   });
   if(nm==="Metadane i Zasady")rows.forEach(function(r){
    if(r[0]==="Współczynnik opustu"&&num(r[1])!==null)S.k=num(r[1]);
